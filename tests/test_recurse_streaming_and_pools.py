@@ -423,7 +423,7 @@ class TestNoWholeSubtreeBuffering(_TreeFixture):
         """The submitted unit of work is one directory, not a subtree."""
         root, _n = self._tree(width=3, depth=3)
 
-        scan = files._scan_one_directory(root, None, None, None, None, True)
+        scan = files._scan_one_directory(root, files._DirectoryFilters(None, None, None, None, True))
 
         self.assertEqual([r.path for r in scan.results], [root],
                          'a scan reports its own directory only')

@@ -12,7 +12,8 @@ the documented rules:
   skipped; ones matching ``MatchNames`` are reported and not descended; the rest are
   children to visit.
 
-Criteria are normalised the way ``_RecurseSubdirectoriesGeneratorTask`` normalises them.
+Criteria are normalised the way ``_RecurseSubdirectoriesGeneratorTask`` normalises them,
+then passed as one ``files._DirectoryFilters``.
 """
 from __future__ import annotations
 
@@ -102,13 +103,12 @@ class ScanOneDirectoryTests(unittest.TestCase):
     def _scan(self, root, required=None, excluded=None, match=None, exclude_names=None,
               caseInsensitive=True):
         """Normalise raw criteria like the generator does, then scan *root*."""
-        scan = files._scan_one_directory(
-            root,
-            files.ensure_regex_or_set(required, caseInsensitive=caseInsensitive),
-            files.ensure_regex_or_set(excluded, caseInsensitive=caseInsensitive),
-            files.ensure_regex_or_set(match, caseInsensitive=caseInsensitive),
-            files.ensure_string_set(exclude_names, caseInsensitive=caseInsensitive),
-            caseInsensitive)
+        scan = files._scan_one_directory(root, files._DirectoryFilters(
+            required=files.ensure_regex_or_set(required, caseInsensitive=caseInsensitive),
+            excluded=files.ensure_regex_or_set(excluded, caseInsensitive=caseInsensitive),
+            match_names=files.ensure_regex_or_set(match, caseInsensitive=caseInsensitive),
+            exclude_names=files.ensure_string_set(exclude_names, caseInsensitive=caseInsensitive),
+            case_insensitive=caseInsensitive))
         return [(r.path, r.matched_files) for r in scan.results], scan.children
 
     @_SETTINGS
