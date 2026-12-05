@@ -28,6 +28,9 @@ NORNIR_LOG_SESSION_ENV = 'NORNIR_LOG_SESSION_ID'
 
 MQTT_LOG_HANDLER_NAME = 'nornir_mqtt_log_handler'
 
+# Line layout of every handler this module configures (files, console, MQTT).
+LOG_FORMAT = '%(levelname)s - %(name)s - %(message)s'
+
 
 class MQTTLogHandler(logging.Handler):
     """Forward warning/error/debug logging records to run-scoped MQTT topics.
@@ -76,7 +79,7 @@ def _ensure_mqtt_log_handler(handlers: list[logging.Handler] | None = None) -> M
                 return handler  # type: ignore[return-value]
 
     mqtt_handler = MQTTLogHandler()
-    mqtt_handler.setFormatter(logging.Formatter('%(levelname)s - %(name)s - %(message)s'))
+    mqtt_handler.setFormatter(logging.Formatter(LOG_FORMAT))
     if handlers is not None:
         handlers.append(mqtt_handler)
     return mqtt_handler
@@ -182,7 +185,7 @@ def _reset_root_logger(level=None):
 
 
 def _build_standard_handlers(level) -> list[logging.Handler]:
-    formatter = logging.Formatter('%(levelname)s - %(name)s - %(message)s')
+    formatter = logging.Formatter(LOG_FORMAT)
     handlers: list[logging.Handler] = []
 
     session_paths = GetUnifiedSessionPaths()
@@ -393,7 +396,7 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
         atexit.register(logging.shutdown)
         return
 
-    formatter = logging.Formatter('%(levelname)s - %(name)s - %(message)s')
+    formatter = logging.Formatter(LOG_FORMAT)
 
     unified_session_paths = None
     if OutputPath is None:
@@ -461,7 +464,7 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
             if errlogFileName is None:
                 errlogFileName = os.path.join(LogPath, f'log-{session_id}-Errors.txt')
 
-            logging.basicConfig(filename=logFileName, level=Level, format='%(levelname)s - %(name)s - %(message)s')
+            logging.basicConfig(filename=logFileName, level=Level, format=LOG_FORMAT)
 
             eh = logging.FileHandler(errlogFileName)
             eh.setLevel(logging.ERROR)
@@ -469,7 +472,7 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
             logger = logging.getLogger()
             logger.addHandler(eh)
     else:
-        logging.basicConfig(level=Level, format='%(levelname)s - %(name)s - %(message)s')
+        logging.basicConfig(level=Level, format=LOG_FORMAT)
 
     if not 'ECLIPSE' in os.environ:
         ch = logging.StreamHandler()
