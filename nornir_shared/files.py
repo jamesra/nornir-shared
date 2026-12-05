@@ -789,7 +789,11 @@ def RemoveOutdatedFile(ReferenceFilename: str,
 
 
 def RemoveInvalidImageFile(TestFilename: str) -> bool:
-    """Takes a ReferenceFilename and TestFilename.  Removes TestFilename if it is newer than the reference"""
+    """Delete *TestFilename* if it is not a valid image (``nornir_shared.images.IsValidImage``).
+
+    :return: True only if the file was invalid and was deleted. False if it is a valid image,
+        or if deleting it failed (including a missing file); the failure is logged, not raised.
+    """
     if not nornir_shared.images.IsValidImage(TestFilename):
         try:
             prettyoutput.Log('Removing invalid image file: ' + TestFilename)

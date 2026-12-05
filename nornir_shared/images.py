@@ -179,15 +179,21 @@ def _is_numpy_extension(filename: str):
 
 
 def IsValidImage(filename: str) -> bool:
-    """:return: true/false if passed a single image."""
+    """Return True if *filename* exists and PIL can open and verify it as an image.
+
+    A missing, unreadable, unidentifiable or corrupt file returns False; it never raises
+    for a damaged file. PIL's ``verify`` raises ``SyntaxError`` (not ``OSError``) for a PNG
+    with a bad CRC or one truncated inside a chunk header or CRC, which an interrupted
+    write leaves behind.
+    """
     if not os.path.exists(filename):
         return False
 
     try:
         with Image.open(filename) as im:
             im.verify()
-    except OSError as os_e:
-        prettyoutput.Log("{0} -> {1}".format(filename, os_e.strerror))
+    except (OSError, SyntaxError) as e:
+        prettyoutput.Log("{0} -> {1}".format(filename, e))
         return False
 
     return True
