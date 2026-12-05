@@ -72,7 +72,8 @@ class ReplaceWhenWrittenTests(unittest.TestCase):
     def test_temporary_name_is_unique_per_process_and_thread(self) -> None:
         with files.replace_when_written(self.target) as temporary:
             open(temporary, 'wb').close()
-        self.assertEqual(temporary, f"{self.target}.{os.getpid()}.{threading.get_ident()}.tmp")
+        prefix = f"{self.target}.{os.getpid()}.{threading.get_ident()}."
+        self.assertTrue(temporary.startswith(prefix) and temporary.endswith('.tmp'), temporary)
 
     def _assert_failure_cleans_up(self, error: BaseException) -> None:
         self._write_through_helper(self.target, b'old')
@@ -141,6 +142,16 @@ class ReplaceWhenWrittenTests(unittest.TestCase):
         with open(self.target, 'rb') as handle:
             self.assertIn(handle.read(), payloads)
         self.assertEqual(os.listdir(self.folder), ['target.bin'])
+
+    def test_temporary_names_differ_in_same_process_and_thread(self) -> None:
+        names = []
+        for _ in range(2):
+            with files.replace_when_written(self.target) as temporary:
+                names.append(temporary)
+                with open(temporary, 'wb') as handle:
+                    handle.write(b'x')
+        self.assertNotEqual(names[0], names[1])
+        self.assertTrue(all(name.endswith('.tmp') for name in names))
 
     @settings(max_examples=50, deadline=None)
     @given(old=st.binary(max_size=4096), new=st.binary(max_size=4096), fail=st.booleans())

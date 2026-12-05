@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import typing
+import uuid
 import shutil
 import logging
 import tempfile
@@ -360,11 +361,12 @@ def replace_when_written(path: str | os.PathLike[str]) -> collections.abc.Iterat
     """Yield a private temporary path beside *path*; when the block exits cleanly, ``os.replace`` it onto *path*.
 
     A reader never sees a partly written *path*: ``os.replace`` is atomic on POSIX and NTFS. The temporary name
-    carries the process and thread ids, so concurrent writers never share it; the last writer to finish wins.
+    carries the process id, thread id and a random UUID (so writers on different hosts sharing a network
+    target never collide); concurrent writers never share it; the last writer to finish wins.
     If the block or the rename raises (``KeyboardInterrupt`` included), the temporary file is removed and the
     exception propagates; *path* keeps its old content. The parent directory must already exist.
     """
-    temporary = f"{os.fspath(path)}.{os.getpid()}.{threading.get_ident()}.tmp"
+    temporary = f"{os.fspath(path)}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
     try:
         yield temporary
         os.replace(temporary, path)
