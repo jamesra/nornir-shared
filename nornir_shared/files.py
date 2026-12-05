@@ -989,10 +989,9 @@ def _scan_one_directory(Path: str, filters: _DirectoryFilters) -> _DirectoryScan
     if known_required_files is None:
         return _DirectoryScan(results, children)
 
-    if len(known_required_files) > 0:
+    # Matched files, or an empty entry when this walk has no criteria to match against.
+    if known_required_files or (not RequiredFiles and not MatchNames):
         results.append(FindFileResult(path=Path, matched_files=known_required_files))
-    elif not RequiredFiles and not MatchNames:
-        results.append(FindFileResult(path=Path, matched_files=[]))
 
     for d in dirs:
         # Test the directory's own name, not its full path.  Using the path meant
