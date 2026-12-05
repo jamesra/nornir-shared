@@ -6,6 +6,7 @@ Created on Jul 11, 2012
 import asyncio
 import collections.abc
 import concurrent.futures
+import contextlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime
 import errno
@@ -15,6 +16,7 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 import typing
 import shutil
@@ -350,6 +352,25 @@ def _copy_file_direct(src: str, dst: str) -> None:
             os.unlink(dst)
         except OSError:
             pass
+        raise
+
+
+@contextlib.contextmanager
+def replace_when_written(path: str | os.PathLike[str]) -> collections.abc.Iterator[str]:
+    """Yield a private temporary path beside *path*; when the block exits cleanly, ``os.replace`` it onto *path*.
+
+    A reader never sees a partly written *path*: ``os.replace`` is atomic on POSIX and NTFS. The temporary name
+    carries the process and thread ids, so concurrent writers never share it; the last writer to finish wins.
+    If the block or the rename raises (``KeyboardInterrupt`` included), the temporary file is removed and the
+    exception propagates; *path* keeps its old content. The parent directory must already exist.
+    """
+    temporary = f"{os.fspath(path)}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        yield temporary
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
         raise
 
 
