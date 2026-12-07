@@ -22,6 +22,11 @@ _active_log_session_id: str | None = None
 _multiprocess_logging_queue = None
 _multiprocess_logging_listener = None
 _multiprocess_logging_owner_pid: int | None = None
+_parent_session_handler: logging.Handler | None = None
+
+# Set on records the parent sends to its own listener (session files only); the listener's console and MQTT
+# handlers skip them because the parent's own handlers already emitted them there.
+_PARENT_ECHO_ATTR = 'nornir_parent_echo'
 
 NORNIR_LOG_ROOT_ENV = 'NORNIR_LOG_ROOT'
 NORNIR_LOG_SESSION_ENV = 'NORNIR_LOG_SESSION_ID'
@@ -213,6 +218,41 @@ def _build_standard_handlers(level) -> list[logging.Handler]:
     return handlers
 
 
+class _ParentSessionQueueHandler(logging.handlers.QueueHandler):
+    """Queue the parent's records to its own listener, marked so only the session files write them."""
+
+    def prepare(self, record: logging.LogRecord) -> logging.LogRecord:
+        """Prepare *record* for the queue and mark it as the parent's."""
+        prepared = super().prepare(record)
+        setattr(prepared, _PARENT_ECHO_ATTR, True)
+        return prepared
+
+
+def _is_not_parent_echo(record: logging.LogRecord) -> bool:
+    """Filter for listener handlers that the parent's records already reached directly (console, MQTT)."""
+    return not getattr(record, _PARENT_ECHO_ATTR, False)
+
+
+def _attach_parent_to_session_listener(level) -> None:
+    """Send this process's records to the session files through the multiprocess listener.
+
+    Used when the parent logs to its own folder (``SetupLogging(OutputPath=...)``, e.g. nornir-build's
+    ``<volume>/logs``) and ``NORNIR_LOG_ROOT`` is set: the workers' listener owns the session files, so the
+    parent's records go through the same queue instead of opening the files a second time.
+    """
+    global _parent_session_handler
+
+    log_queue = StartMultiprocessLoggingListener(level=level)
+    if log_queue is None:
+        return
+
+    root_logger = logging.getLogger()
+    if _parent_session_handler is not None:
+        root_logger.removeHandler(_parent_session_handler)
+    _parent_session_handler = _ParentSessionQueueHandler(log_queue)
+    root_logger.addHandler(_parent_session_handler)
+
+
 def StartMultiprocessLoggingListener(level=None):
     """Create and start a queue listener for multiprocess-safe logging."""
     global _multiprocess_logging_queue
@@ -235,6 +275,9 @@ def StartMultiprocessLoggingListener(level=None):
         return None
 
     _ensure_mqtt_log_handler(handlers)
+    for handler in handlers:
+        if not isinstance(handler, logging.FileHandler):
+            handler.addFilter(_is_not_parent_echo)
 
     _multiprocess_logging_queue = multiprocessing.Queue(-1)
     # Without respect_handler_level every handler gets every record, so the errors file was a copy of the full log.
@@ -251,6 +294,12 @@ def StopMultiprocessLoggingListener():
     global _multiprocess_logging_queue
     global _multiprocess_logging_listener
     global _multiprocess_logging_owner_pid
+    global _parent_session_handler
+
+    # Detach first: records logged after the queue closes would fail in the parent's queue handler.
+    if _parent_session_handler is not None:
+        logging.getLogger().removeHandler(_parent_session_handler)
+        _parent_session_handler = None
 
     if _multiprocess_logging_listener is not None:
         try:
@@ -412,6 +461,7 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
     if OutputPath is not None:
         LogToFile = True
 
+    logFileName: str | None = None
     if LogToFile:
         LogPath = None
         logFileName = None
@@ -496,6 +546,13 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
 
     # Automatically shutdown logging when our process ends
     atexit.register(logging.shutdown)
+
+    # Logging to its own folder, the process would leave the session log with only its workers' lines. Registered
+    # after logging.shutdown, the listener's atexit stop runs first and drains the queue into open files.
+    session_paths = GetUnifiedSessionPaths()
+    if logFileName is not None and session_paths is not None and logFileName != session_paths[1]:
+        _attach_parent_to_session_listener(Level)
+
     _log_startup_command_line(Level)
 
 
