@@ -1,4 +1,7 @@
 import os
+import subprocess
+import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -42,6 +45,46 @@ class TestMqttConfig(unittest.TestCase):
         self.assertEqual(mqtt_config.MQTT_CONNECT_HOST, "127.0.0.1")
         self.assertEqual(mqtt_config.MQTT_BIND_HOST, "127.0.0.1")
         self.assertEqual(mqtt_config.MQTT_HOST, mqtt_config.MQTT_CONNECT_HOST)
+
+    def test_broker_that_runs_but_never_listens_does_not_block(self) -> None:
+        """A started broker that is not listening is stopped, not waited on.
+
+        The failure path read the broker's stderr before stopping it; a live process never
+        closes stderr, so that read blocked forever (a dev container test hung > 240 s).
+        A sleeping Python child stands in for that broker.
+        """
+        real_popen = subprocess.Popen
+        children: list[subprocess.Popen] = []
+
+        def popen_silent_child(_args, **kwargs):
+            kwargs.pop("creationflags", None)  # no new console window on Windows
+            child = real_popen([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+            children.append(child)
+            return child
+
+        def kill_children() -> None:
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+
+        self.addCleanup(kill_children)
+        result: list[object] = []
+        with mock.patch.object(mqtt_config, "is_port_in_use", return_value=False), \
+                mock.patch.object(mqtt_config, "_resolve_mosquitto_executable", return_value="mosquitto"), \
+                mock.patch.object(mqtt_config.time, "sleep"), \
+                mock.patch.object(mqtt_config.subprocess, "Popen", side_effect=popen_silent_child):
+            worker = threading.Thread(target=lambda: result.append(mqtt_config.start_mosquitto_broker()),
+                                      daemon=True)
+            worker.start()
+            worker.join(timeout=20)
+            blocked = worker.is_alive()
+            kill_children()  # unblocks a hung call so the patches can be undone safely
+            worker.join(timeout=10)
+
+        self.assertFalse(blocked, "start_mosquitto_broker blocked on a broker that never listened")
+        self.assertEqual(result, [None])
+        self.assertTrue(all(child.poll() is not None for child in children))
 
     @unittest.skipUnless(mqtt_config._resolve_mosquitto_executable(), "mosquitto executable not available")
     def test_start_mosquitto_broker_starts_and_accepts_local_connections(self) -> None:

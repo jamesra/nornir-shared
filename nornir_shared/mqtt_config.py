@@ -240,18 +240,22 @@ def start_mosquitto_broker() -> Optional[subprocess.Popen]:
             config_path = None
             return process
 
+        # Stop it before reading stderr: a broker that is still running but not listening on the
+        # expected address never closes stderr, and reading it first blocked forever (seen in a
+        # dev container, where a pool submit's telemetry hung a test for over 240 s).
         stderr = ""
-        if process.stderr is not None:
-            try:
-                stderr = process.stderr.read().decode(errors="replace").strip()
-            except OSError:
-                pass
-        logger.info("Failed to start mosquitto broker%s", f": {stderr}" if stderr else "")
         try:
             process.terminate()
-            process.wait(timeout=5)
+            try:
+                _, err = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                _, err = process.communicate(timeout=5)
+            if err:
+                stderr = err.decode(errors="replace").strip()
         except Exception:
             pass
+        logger.info("Failed to start mosquitto broker%s", f": {stderr}" if stderr else "")
         return None
 
     except FileNotFoundError:
