@@ -36,6 +36,11 @@ MQTT_LOG_HANDLER_NAME = 'nornir_mqtt_log_handler'
 # Line layout of every handler this module configures (files, console, MQTT).
 LOG_FORMAT = '%(levelname)s - %(name)s - %(message)s'
 
+# Log files keep the locale encoding (cp1252 on Windows) and escape what it cannot hold, as nornir-build does for
+# stdout and stderr: the "→" in stage labels raised UnicodeEncodeError in the session listener and the line was lost
+# (Docs RC, 2026-12-07).
+_LOG_FILE_ERRORS = 'backslashreplace'
+
 
 class MQTTLogHandler(logging.Handler):
     """Forward warning/error/debug logging records to run-scoped MQTT topics.
@@ -198,13 +203,13 @@ def _build_standard_handlers(level) -> list[logging.Handler]:
         log_dir, log_file_name, errlog_file_name = session_paths
         os.makedirs(log_dir, exist_ok=True)
 
-        info_handler = logging.FileHandler(log_file_name)
+        info_handler = logging.FileHandler(log_file_name, errors=_LOG_FILE_ERRORS)
         info_handler.setLevel(level)
         info_handler.setFormatter(formatter)
         handlers.append(info_handler)
 
         # docs/development/logging.rst: the session errors file holds WARNING and above.
-        error_handler = logging.FileHandler(errlog_file_name)
+        error_handler = logging.FileHandler(errlog_file_name, errors=_LOG_FILE_ERRORS)
         error_handler.setLevel(logging.WARNING)
         error_handler.setFormatter(formatter)
         handlers.append(error_handler)
@@ -521,9 +526,9 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
             if errlogFileName is None:
                 errlogFileName = os.path.join(LogPath, f'log-{session_id}-Errors.txt')
 
-            logging.basicConfig(filename=logFileName, level=Level, format=LOG_FORMAT)
+            logging.basicConfig(filename=logFileName, level=Level, format=LOG_FORMAT, errors=_LOG_FILE_ERRORS)
 
-            eh = logging.FileHandler(errlogFileName)
+            eh = logging.FileHandler(errlogFileName, errors=_LOG_FILE_ERRORS)
             eh.setLevel(error_level)
             eh.setFormatter(formatter)
             logger = logging.getLogger()
