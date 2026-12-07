@@ -137,7 +137,8 @@ class Histogram(object):
         obj.NumBins = len(hist_array)
         obj.Bins = list(hist_array)
         obj.MinValue = minValue
-        obj.MaxValue = (minValue + (binSize * obj.NumBins)) - 1
+        # Integer histograms name the last value the top bin holds (see BinWidth); continuous ones its upper edge.
+        obj.MaxValue = (minValue + (binSize * obj.NumBins)) - (1 if integerValues else 0)
         obj.NumSamples = sum(hist_array)
         return obj
 
@@ -212,7 +213,14 @@ class Histogram(object):
 
     @property
     def BinWidth(self) -> float:
-        # Add one to MaxValue because 0 is a valid value
+        """Width of one bin.
+
+        Integer histograms span the integers MinValue..MaxValue inclusive, so the range is one wider than
+        MaxValue - MinValue. Continuous (IntegerValues False) histograms span [MinValue, MaxValue]: adding one there
+        made the warp-angle histogram, 120 bins over 0..pi/12 radians, cover 0..1.26 radians instead.
+        """
+        if not self.IntegerValues:
+            return float(self.MaxValue - self.MinValue) / float(self.NumBins)
         return float((self.MaxValue + 1) - self.MinValue) / float(self.NumBins)
 
     def _MinMaxBinIndicies(self, minVal: float | None = None, maxVal: float | None = None) -> tuple[int, int, float]:
@@ -539,7 +547,7 @@ class Histogram(object):
                 return hObj
 
             newBins = hObj.Bins[0:trim_to + 1]
-            hObj = Histogram.FromArray(newBins, hObj.MinValue, hObj.BinWidth)
+            hObj = Histogram.FromArray(newBins, hObj.MinValue, hObj.BinWidth, integerValues=hObj.IntegerValues)
             HasOutlier, Trimmable = _max_outlier_flags(hObj)
 
         return hObj
@@ -583,7 +591,8 @@ class Histogram(object):
                 return hObj
 
             newBins = hObj.Bins[trim_at:]
-            hObj = Histogram.FromArray(newBins, hObj.BinValue(trim_at), hObj.BinWidth)
+            hObj = Histogram.FromArray(newBins, hObj.BinValue(trim_at), hObj.BinWidth,
+                                       integerValues=hObj.IntegerValues)
             HasOutlier, Trimmable = _min_outlier_flags(hObj)
 
         return hObj

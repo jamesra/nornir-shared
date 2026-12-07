@@ -11,6 +11,7 @@ these tests pin down.
 """
 from __future__ import annotations
 
+import math
 import pickle
 import unittest
 
@@ -108,10 +109,23 @@ class TestIntegerAwareBinRepresentative(unittest.TestCase):
         self.assertEqual(hist.BinRepresentativeValue(0), 7.5)
 
     def test_float_data_uses_the_continuous_midpoint(self):
-        hist = Histogram.Init(minVal=0, maxVal=255, numBins=16,
+        # Continuous data spans [0, 256] here, so bins are 16 wide (no +1 as for integers).
+        hist = Histogram.Init(minVal=0, maxVal=256, numBins=16,
                               binVals=[10] * 16, integerValues=False)
         self.assertEqual(hist.BinRepresentativeValue(0), 8.0)
         self.assertEqual(hist.Mean(), 128.0)
+
+    def test_float_bins_span_min_to_max(self):
+        """A continuous histogram's bins cover [MinValue, MaxValue], not one unit more (warp angles, 2026-12-06)."""
+        hist = Histogram.Init(0, math.pi / 12, 120, integerValues=False)
+        self.assertAlmostEqual(hist.BinWidth, math.pi / 12 / 120)
+        self.assertAlmostEqual(hist.BinValue(119, fraction=1.0), math.pi / 12)
+        self.assertEqual(hist.MapIntensityToBin(math.pi / 24 + 1e-9), 60)
+
+    def test_float_from_array_round_trips_bin_width(self):
+        hist = Histogram.FromArray([1, 2, 3], 0.5, 0.25, integerValues=False)
+        self.assertAlmostEqual(hist.BinWidth, 0.25)
+        self.assertAlmostEqual(hist.MaxValue, 1.25)
 
     def test_integer_default(self):
         """Nornir intensities are integers, so that is the default."""
