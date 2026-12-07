@@ -64,6 +64,55 @@ class ReadErrorIsNotCorruptionTests(unittest.TestCase):
             self.assertIn(path, str(ctx.exception))
             self.assertIs(images.IsValidImage(path), False)  # unchanged for callers that only skip work
 
+    def test_only_the_open_touches_the_file_system(self) -> None:
+        """No exists, isdir or stat before the open: each is one more call that can fail on a transient error."""
+        good = self._write('good.png', _png())
+        empty = self._write('empty.png', b'')
+        missing = os.path.join(self.dir, 'missing.png')
+        with mock.patch('os.path.exists', _enomem), mock.patch('os.path.isdir', _enomem), \
+                mock.patch('os.path.getsize', _enomem), mock.patch('os.stat', _enomem):
+            self.assertIs(images.IsValidImageOrRaise(good), True)
+            self.assertIs(images.IsValidImageOrRaise(empty), False)
+            self.assertIs(images.IsValidImageOrRaise(missing), False)
+
+    def test_open_error_classified_by_errno(self) -> None:
+        """ENOENT from the open is a missing file; any other errno is a read error and raises."""
+        path = self._write('good.png', _png())
+        real_open = open
+
+        for err in (errno.ENOMEM, errno.ETIMEDOUT, errno.EIO, errno.EAGAIN, errno.EACCES, errno.EISDIR):
+            def failing_open(file, *args, _err=err, **kwargs):
+                if file == path:
+                    raise OSError(_err, os.strerror(_err))
+                return real_open(file, *args, **kwargs)
+
+            with self.subTest(errno=errno.errorcode[err]), mock.patch('builtins.open', failing_open):
+                with self.assertRaises(OSError) as ctx:
+                    images.IsValidImageOrRaise(path)
+                self.assertEqual(ctx.exception.errno, err)
+                self.assertIn(path, str(ctx.exception))
+
+        def enoent_open(file, *args, **kwargs):
+            raise FileNotFoundError(errno.ENOENT, 'No such file or directory')
+
+        with mock.patch('builtins.open', enoent_open):
+            self.assertIs(images.IsValidImageOrRaise(path), False)
+
+    def test_read_error_after_open_raises(self) -> None:
+        """The open succeeded but the first read failed (an SMB timeout): not proof of corruption."""
+        path = self._write('good.png', _png())
+
+        class _TimesOut(io.BufferedReader):
+            def peek(self, *args, **kwargs):
+                raise OSError(errno.ETIMEDOUT, 'Connection timed out')
+
+        def timing_out_open(file, *args, **kwargs):
+            return _TimesOut(io.FileIO(file, 'rb'))
+
+        with mock.patch('builtins.open', timing_out_open), self.assertRaises(OSError) as ctx:
+            images.IsValidImageOrRaise(path)
+        self.assertEqual(ctx.exception.errno, errno.ETIMEDOUT)
+
     def test_remove_invalid_image_file_keeps_a_file_it_could_not_read(self) -> None:
         path = self._write('good.png', _png())
         with mock.patch.object(images.Image, 'open', _enomem), self.assertRaises(OSError):

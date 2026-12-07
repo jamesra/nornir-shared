@@ -4,7 +4,6 @@ Created on Jul 11, 2012
 @author: Jamesan
 """
 import concurrent.futures
-import errno
 import logging
 import math
 import multiprocessing
@@ -190,7 +189,7 @@ def IsValidImage(filename: str) -> bool:
     try:
         return IsValidImageOrRaise(filename)
     except OSError as e:
-        prettyoutput.Log("{0} -> {1}".format(filename, e))
+        prettyoutput.Log(f"{filename} -> {e}")
         return False
 
 
@@ -200,30 +199,41 @@ def IsValidImageOrRaise(filename: str) -> bool:
     Use this before deleting a file judged invalid: a transient read error (ENOMEM, EIO, an SMB timeout)
     must not destroy a good image.
 
-    :return: True for a valid image; False for a missing file or one proven corrupt: zero length, not an
-        image, or damaged or truncated (PIL raises ``SyntaxError`` or an ``OSError`` without an errno).
+    The file is opened once and nothing else touches the file system (no exists, isdir or stat call that
+    could fail on its own); the verdict comes from that one attempt:
+
+    - the open fails with ENOENT: the file is missing, False;
+    - the open succeeds but the content is bad: zero bytes, not an image, or damaged or truncated (PIL
+      raises ``SyntaxError`` or an ``OSError`` without an errno): proven corrupt, False;
+    - any other ``OSError`` with an errno, from the open or a read (ENOMEM, ETIMEDOUT, EIO, EAGAIN, EACCES,
+      EISDIR; Windows reports a folder as EACCES): the file could not be read, raised;
+    - any other exception (``MemoryError``, ...) propagates.
+
+    :return: True for a valid image; False for a missing file or one proven corrupt.
     :raises OSError: with an errno, naming *filename*, when the file could not be read.
     """
-    if not os.path.exists(filename):
-        return False
-
-    if os.path.isdir(filename):
-        raise IsADirectoryError(errno.EISDIR, f"Could not read {filename} to check it: it is a directory", filename)
-
     try:
-        if os.path.getsize(filename) == 0:
-            prettyoutput.Log(f"{filename} -> zero length")
-            return False
-        with Image.open(filename) as im:
-            im.verify()
-    except (PIL.UnidentifiedImageError, SyntaxError) as e:
-        prettyoutput.Log(f"{filename} -> {e}")
+        f = open(filename, 'rb')  # noqa: SIM115 -- only the open's own ENOENT means missing, not one from a read
+    except FileNotFoundError:
         return False
     except OSError as e:
-        if e.errno is None:  # PIL's "truncated" and similar decode errors carry no errno
+        raise OSError(e.errno, f"Could not open {filename} to check it: {e}", filename) from e
+
+    with f:
+        try:
+            if not f.peek(1):  # fills the buffer PIL reads next; no extra file-system call
+                prettyoutput.Log(f"{filename} -> zero length")
+                return False
+            with Image.open(f) as im:
+                im.verify()
+        except (PIL.UnidentifiedImageError, SyntaxError) as e:
             prettyoutput.Log(f"{filename} -> {e}")
             return False
-        raise OSError(e.errno, f"Could not read {filename} to check it: {e}", filename) from e
+        except OSError as e:
+            if e.errno is None:  # PIL's "truncated" and similar decode errors carry no errno
+                prettyoutput.Log(f"{filename} -> {e}")
+                return False
+            raise OSError(e.errno, f"Could not read {filename} to check it: {e}", filename) from e
 
     return True
 
