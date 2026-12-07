@@ -198,8 +198,9 @@ def _build_standard_handlers(level) -> list[logging.Handler]:
         info_handler.setFormatter(formatter)
         handlers.append(info_handler)
 
+        # docs/development/logging.rst: the session errors file holds WARNING and above.
         error_handler = logging.FileHandler(errlog_file_name)
-        error_handler.setLevel(logging.ERROR)
+        error_handler.setLevel(logging.WARNING)
         error_handler.setFormatter(formatter)
         handlers.append(error_handler)
 
@@ -236,7 +237,9 @@ def StartMultiprocessLoggingListener(level=None):
     _ensure_mqtt_log_handler(handlers)
 
     _multiprocess_logging_queue = multiprocessing.Queue(-1)
-    _multiprocess_logging_listener = logging.handlers.QueueListener(_multiprocess_logging_queue, *handlers)
+    # Without respect_handler_level every handler gets every record, so the errors file was a copy of the full log.
+    _multiprocess_logging_listener = logging.handlers.QueueListener(_multiprocess_logging_queue, *handlers,
+                                                                    respect_handler_level=True)
     _multiprocess_logging_listener.start()
     _multiprocess_logging_owner_pid = os.getpid()
     atexit.register(StopMultiprocessLoggingListener)
@@ -458,6 +461,10 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
             # each child opening its own.
             session_id = _get_or_create_session_id()
 
+            # A name set above is the unified session errors file (WARNING and above, as the listener's);
+            # the log-<session>-Errors.txt next to an OutputPath log keeps ERROR only.
+            error_level = logging.WARNING if errlogFileName is not None else logging.ERROR
+
             if logFileName is None:
                 logFileName = os.path.join(LogPath, f'log-{session_id}.txt')
 
@@ -467,7 +474,7 @@ def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=N
             logging.basicConfig(filename=logFileName, level=Level, format=LOG_FORMAT)
 
             eh = logging.FileHandler(errlogFileName)
-            eh.setLevel(logging.ERROR)
+            eh.setLevel(error_level)
             eh.setFormatter(formatter)
             logger = logging.getLogger()
             logger.addHandler(eh)
