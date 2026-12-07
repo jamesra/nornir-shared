@@ -816,8 +816,10 @@ def RemoveInvalidImageFile(TestFilename: str) -> bool:
 
     :return: True only if the file was invalid and was deleted. False if it is a valid image,
         or if deleting it failed (including a missing file); the failure is logged, not raised.
+    :raises OSError: when the file could not be read; it is kept, since a read error (ENOMEM, an SMB
+        timeout) is no proof the file is bad.
     """
-    if not nornir_shared.images.IsValidImage(TestFilename):
+    if not nornir_shared.images.IsValidImageOrRaise(TestFilename):
         try:
             prettyoutput.Log('Removing invalid image file: ' + TestFilename)
             os.remove(TestFilename)

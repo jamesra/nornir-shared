@@ -4,6 +4,7 @@ Created on Jul 11, 2012
 @author: Jamesan
 """
 import concurrent.futures
+import errno
 import logging
 import math
 import multiprocessing
@@ -186,15 +187,43 @@ def IsValidImage(filename: str) -> bool:
     with a bad CRC or one truncated inside a chunk header or CRC, which an interrupted
     write leaves behind.
     """
+    try:
+        return IsValidImageOrRaise(filename)
+    except OSError as e:
+        prettyoutput.Log("{0} -> {1}".format(filename, e))
+        return False
+
+
+def IsValidImageOrRaise(filename: str) -> bool:
+    """Like :func:`IsValidImage`, but a file that could not be read raises instead of reading as corrupt.
+
+    Use this before deleting a file judged invalid: a transient read error (ENOMEM, EIO, an SMB timeout)
+    must not destroy a good image.
+
+    :return: True for a valid image; False for a missing file or one proven corrupt: zero length, not an
+        image, or damaged or truncated (PIL raises ``SyntaxError`` or an ``OSError`` without an errno).
+    :raises OSError: with an errno, naming *filename*, when the file could not be read.
+    """
     if not os.path.exists(filename):
         return False
 
+    if os.path.isdir(filename):
+        raise IsADirectoryError(errno.EISDIR, f"Could not read {filename} to check it: it is a directory", filename)
+
     try:
+        if os.path.getsize(filename) == 0:
+            prettyoutput.Log(f"{filename} -> zero length")
+            return False
         with Image.open(filename) as im:
             im.verify()
-    except (OSError, SyntaxError) as e:
-        prettyoutput.Log("{0} -> {1}".format(filename, e))
+    except (PIL.UnidentifiedImageError, SyntaxError) as e:
+        prettyoutput.Log(f"{filename} -> {e}")
         return False
+    except OSError as e:
+        if e.errno is None:  # PIL's "truncated" and similar decode errors carry no errno
+            prettyoutput.Log(f"{filename} -> {e}")
+            return False
+        raise OSError(e.errno, f"Could not read {filename} to check it: {e}", filename) from e
 
     return True
 
@@ -202,6 +231,11 @@ def IsValidImage(filename: str) -> bool:
 def IsValidImageReturnName(filename: str) -> tuple[bool, str]:
     """:return: A tuple of (true/false, filename). """
     return IsValidImage(filename), filename
+
+
+def _is_valid_image_or_raise_return_name(filename: str) -> tuple[bool, str]:
+    """:return: ``(IsValidImageOrRaise(filename), filename)``; a read error raises."""
+    return IsValidImageOrRaise(filename), filename
 
 
 def AreValidImages(filenames: list[str], ImageDir: str | None = None, Pool=None) -> list[str]:
@@ -219,8 +253,10 @@ def AreValidImages(filenames: list[str], ImageDir: str | None = None, Pool=None)
 
     :param filenames: image paths to check, or a single path
     :param ImageDir: directory to resolve *filenames* against, if they are relative
-    :return: the subset of *filenames* that are not valid images; empty if all are valid,
+    :return: the subset of *filenames* that are missing or proven corrupt; empty if all are valid,
         or if *filenames* is empty
+    :raises OSError: when a file could not be read (see :func:`IsValidImageOrRaise`): callers delete
+        the files listed, and a read error is no proof the file is bad
     """
 
     filenamelist = filenames
@@ -236,7 +272,7 @@ def AreValidImages(filenames: list[str], ImageDir: str | None = None, Pool=None)
             return []
         ImageDir = "" if ImageDir is None else ImageDir
         full = os.path.join(ImageDir, filenamelist[0]) if ImageDir else filenamelist[0]
-        return [] if IsValidImage(full) else [filenamelist[0]]
+        return [] if IsValidImageOrRaise(full) else [filenamelist[0]]
 
     num_threads = multiprocessing.cpu_count() * 2
     # if num_threads > len(filenames):
@@ -264,7 +300,7 @@ def AreValidImages(filenames: list[str], ImageDir: str | None = None, Pool=None)
         if chunksize < 1:
             chunksize = 1
 
-        image_iterator = executor.map(IsValidImageReturnName, image_full_paths,
+        image_iterator = executor.map(_is_valid_image_or_raise_return_name, image_full_paths,
                                       chunksize=chunksize)
 
         # executor.map preserves input order, so pair each verdict back to the entry the
