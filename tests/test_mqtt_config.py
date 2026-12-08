@@ -131,13 +131,30 @@ class TestPrettyOutputMqttInit(unittest.TestCase):
         with mock.patch("nornir_shared.prettyoutput.start_mosquitto_broker", return_value=None) as start_mock:
             with mock.patch("nornir_shared.prettyoutput.mqtt.Client") as client_cls:
                 client = client_cls.return_value
-                client.connect.side_effect = ConnectionError("broker unavailable")
+                client.connect_async.side_effect = ConnectionError("broker unavailable")
 
                 prettyoutput._publish_mqtt_message("info", "first")
                 prettyoutput._publish_mqtt_message("info", "second")
 
         self.assertEqual(start_mock.call_count, 1)
         self.assertTrue(prettyoutput._mqtt_initialized)
+
+    def test_initialize_mqtt_connects_async_so_a_late_broker_is_reached(self) -> None:
+        """A broker that is not up yet is retried by the network thread, not given up on (Docs RC, 2026-12-08)."""
+        prettyoutput._mqtt_initialized = False
+        prettyoutput._mqtt_client = None
+        prettyoutput._mosquitto_process = None
+
+        with mock.patch("nornir_shared.prettyoutput.start_mosquitto_broker", return_value=None):
+            with mock.patch("nornir_shared.prettyoutput.mqtt.Client") as client_cls:
+                client = client_cls.return_value
+                prettyoutput._initialize_mqtt()
+
+        client.connect_async.assert_called_once()
+        client.connect.assert_not_called()
+        client.reconnect_delay_set.assert_called_once()
+        client.loop_start.assert_called_once()
+        self.assertIs(prettyoutput._mqtt_client, client)
 
     def test_publish_uses_run_scoped_topic(self) -> None:
         """Default publishes go to nornir/run/{run_id}/… not legacy flat topics."""

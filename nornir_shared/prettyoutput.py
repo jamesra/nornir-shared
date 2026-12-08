@@ -124,7 +124,10 @@ def _initialize_mqtt():
         _mqtt_client.on_connect = on_connect
         _mqtt_client.on_disconnect = on_disconnect
 
-        _mqtt_client.connect(MQTT_CONNECT_HOST, MQTT_PORT, MQTT_KEEPALIVE)
+        # connect_async: the network thread keeps retrying (1 s backing off to 60 s) until the broker answers, so a
+        # build started before the dashboard reports once the dashboard is up; publishes before that are dropped.
+        _mqtt_client.reconnect_delay_set(min_delay=1, max_delay=60)
+        _mqtt_client.connect_async(MQTT_CONNECT_HOST, MQTT_PORT, MQTT_KEEPALIVE)
         _mqtt_client.loop_start()
 
         atexit.register(_cleanup_mqtt)
