@@ -424,12 +424,18 @@ def format_startup_command_line(argv: Sequence[str] | None = None) -> str:
 def _log_startup_command_line(configured_level: int) -> None:
     """Record the process command line after logging handlers are attached.
 
-    Emits INFO when that level is enabled; otherwise uses *configured_level* so
-    WARNING-only setups such as Pyre still persist the line.
+    Always an INFO record. When INFO is not enabled (WARNING-only setups such as Pyre and
+    nornir-build), the record is handed to the handlers directly, past the logger's level, so the
+    main log file (no handler level) still persists it while the console and the errors files,
+    whose handlers sit at WARNING, leave it out. It used to be logged at WARNING there, which
+    printed "WARNING ... Command line:" on every nornir-build run (Docs RC, prod-1.7.41).
     """
-    emit_level = logging.INFO if configured_level <= logging.INFO else configured_level
-    logging.getLogger(__name__).log(
-        emit_level, "Command line: %s", format_startup_command_line())
+    logger = logging.getLogger(__name__)
+    if configured_level <= logging.INFO:
+        logger.info("Command line: %s", format_startup_command_line())
+        return
+    logger.handle(logger.makeRecord(logger.name, logging.INFO, __file__, 0, "Command line: %s",
+                                    (format_startup_command_line(),), None, func='_log_startup_command_line'))
 
 
 def SetupLogging(LogToFile: bool = False, OutputPath: str | None = None, Level=None):
