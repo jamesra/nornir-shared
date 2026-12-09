@@ -22,7 +22,7 @@ class TestRetryTransientRead(unittest.TestCase):
         return read
 
     def test_retries_each_transient_errno(self) -> None:
-        for code in (errno.EAGAIN, errno.ECONNABORTED, errno.EIO, errno.EFAULT, errno.EBUSY):
+        for code in (errno.EAGAIN, errno.ECONNABORTED, errno.EIO, errno.EFAULT, errno.EBUSY, errno.EMFILE):
             sleeps: list[float] = []
             read = self._flaky([OSError(code, os.strerror(code))] * 2, 'ok')
             self.assertEqual(nornir_shared.files.retry_transient_read(read, 'x.png', sleep=sleeps.append), 'ok')
