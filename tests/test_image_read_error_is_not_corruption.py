@@ -35,6 +35,10 @@ class ReadErrorIsNotCorruptionTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.dir = self._tmp.name
+        # One attempt: these tests check what a read error that persists does, without the transient-error retry.
+        patcher = mock.patch.object(images, 'VALIDITY_READ_ATTEMPTS', 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _write(self, name: str, data: bytes) -> str:
         path = os.path.join(self.dir, name)
@@ -97,6 +101,22 @@ class ReadErrorIsNotCorruptionTests(unittest.TestCase):
 
         with mock.patch('builtins.open', enoent_open):
             self.assertIs(images.IsValidImageOrRaise(path), False)
+
+    def test_transient_open_error_is_retried(self) -> None:
+        """RC2-v2 1434 on storage2: a just-written tile answered EAGAIN, then read normally. The check waits it out."""
+        path = self._write('good.png', _png())
+        real_open = open
+        failures = [errno.EAGAIN, errno.EAGAIN]
+
+        def flaky_open(file, *args, **kwargs):
+            if file == path and failures:
+                err = failures.pop(0)
+                raise OSError(err, os.strerror(err))
+            return real_open(file, *args, **kwargs)
+
+        with mock.patch.object(images, 'VALIDITY_READ_ATTEMPTS', 3), mock.patch('builtins.open', flaky_open):
+            self.assertIs(images.IsValidImageOrRaise(path), True)
+        self.assertEqual(failures, [])
 
     def test_read_error_after_open_raises(self) -> None:
         """The open succeeded but the first read failed (an SMB timeout): not proof of corruption."""

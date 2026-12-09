@@ -209,9 +209,24 @@ def IsValidImageOrRaise(filename: str) -> bool:
       EISDIR; Windows reports a folder as EACCES): the file could not be read, raised;
     - any other exception (``MemoryError``, ...) propagates.
 
+    A transient share error (``files.TRANSIENT_READ_ERRNOS``: EAGAIN, EBUSY, EIO, ...) is retried with doubling
+    delays for about 3.5 minutes before it is raised. RC2-v2 on storage2 (1162, 1434, 2026-12-08/09): a tile the
+    import had just written answered EAGAIN, then blocked reads for minutes, then read normally.
+
     :return: True for a valid image; False for a missing file or one proven corrupt.
     :raises OSError: with an errno, naming *filename*, when the file could not be read.
     """
+    return nornir_shared.files.retry_transient_read(lambda: _is_valid_image_once(filename), filename,
+                                                    attempts=VALIDITY_READ_ATTEMPTS)
+
+
+#: Attempts for :func:`IsValidImageOrRaise`; with ``files.READ_RETRY_BASE_DELAY_S`` doubling, about 205 s of waiting.
+#: Longer than other reads: a failed check fails the whole section, and the hang after a write lasted minutes.
+VALIDITY_READ_ATTEMPTS = 12
+
+
+def _is_valid_image_once(filename: str) -> bool:
+    """One attempt of :func:`IsValidImageOrRaise`."""
     try:
         f = open(filename, 'rb')  # noqa: SIM115 -- only the open's own ENOENT means missing, not one from a read
     except FileNotFoundError:
