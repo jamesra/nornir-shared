@@ -345,8 +345,9 @@ class TestEnsureDirectory(unittest.TestCase):
             self.assertEqual(calls["n"], 2)
 
     def test_a_transient_network_error_is_retried(self) -> None:
-        """RC3, storage2 soft CIFS mount: open(dst, 'wb') raised EFAULT once and failed a whole batch."""
-        for code in (errno.EFAULT, errno.EIO):
+        """RC3, storage2 soft CIFS mount: open(dst, 'wb') raised EFAULT once and failed a whole batch. RC1_Crush 322
+        on build2: open(tile, 'wb') raised EMFILE (the share out of open handles) and failed BuildTilePyramids twice."""
+        for code in (errno.EFAULT, errno.EIO, errno.EMFILE):
             with self.subTest(errno=errno.errorcode[code]), tempfile.TemporaryDirectory() as temp_dir:
                 src = os.path.join(temp_dir, "src.png")
                 with open(src, "wb") as f:

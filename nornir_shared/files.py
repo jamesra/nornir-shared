@@ -210,18 +210,20 @@ def pin_directory_for_worker(path: str) -> None:
 # open(dst, 'wb') raised EFAULT ("Bad address") twice, next to kernel "CIFS: VFS: No task to wake, unknown frame
 # received" lines under load, and each one failed a 10-section AssembleTiles batch. Writes here overwrite the
 # whole file, so retrying is safe.
+# EMFILE: the CIFS client maps the server's STATUS_TOO_MANY_OPENED_FILES to it, so it means the share is out of open
+# handles (shared by every process and host using it), not this process. RC2-v2 section 1162 on storage2, 2026-12-08,
+# failed a folder scan with EMFILE; an fd watcher on that import saw at most 289 of 65536 descriptors open. RC1_Crush
+# section 322 on build2, 2026-12-10, failed BuildTilePyramids twice on open(tile, 'wb') with EMFILE, at 152 descriptors.
 _TRANSIENT_NETWORK_ERRNOS = frozenset(
     code for code in (getattr(errno, name, None) for name in
-                      ('EFAULT', 'EIO', 'EAGAIN', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED', 'EHOSTUNREACH'))
+                      ('EFAULT', 'EIO', 'EAGAIN', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED', 'EHOSTUNREACH', 'EMFILE'))
     if code is not None)
 
 
 # Reads also see the share refusing an open for a moment (EAGAIN when out of SMB credits, EBUSY on a sharing
 # violation). RC3 on storage2, 2026-11-21: EAGAIN while reading a tile pyramid PNG's size failed a whole batch.
-# EMFILE: the CIFS client maps the server's STATUS_TOO_MANY_OPENED_FILES to it. RC2-v2 section 1162 on storage2,
-# 2026-12-08, failed a folder scan with EMFILE; an fd watcher on that import saw at most 289 of 65536 descriptors open.
 TRANSIENT_READ_ERRNOS = _TRANSIENT_NETWORK_ERRNOS | frozenset(
-    code for code in (getattr(errno, name, None) for name in ('EWOULDBLOCK', 'EBUSY', 'EMFILE')) if code is not None)
+    code for code in (getattr(errno, name, None) for name in ('EWOULDBLOCK', 'EBUSY')) if code is not None)
 
 READ_RETRY_ATTEMPTS = 8
 READ_RETRY_BASE_DELAY_S = 0.1  # doubling: about 13 s of waiting before the last attempt
