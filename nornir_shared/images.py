@@ -5,10 +5,8 @@ Created on Jul 11, 2012
 """
 import concurrent.futures
 import logging
-import math
 import multiprocessing
 import os
-import shutil
 import subprocess
 
 import numpy as np
@@ -380,117 +378,6 @@ def InvertImage(input_image_fullpath: str, output_image_fullpath: str):
     with Image.open(input_image_fullpath) as img:
         inverted_img = PIL.ImageOps.invert(img)
         inverted_img.save(output_image_fullpath)
-
-
-def TilesFromImage(ImageFullPath, OutputPath, ImageExt=None, TileSize=None, DownsampleList=None,
-                   GridTileCoordFormat=None, Logger=None):
-    """Create tiles for a single image"""
-
-    if GridTileCoordFormat is None:
-        GridTileCoordFormat = 'd'
-
-    GridTileNameTemplate = '%(prefix)sX%(X)' + GridTileCoordFormat + '_Y%(Y)' + GridTileCoordFormat + '%(postfix)s.png'
-
-    if Logger is None:
-        Logger = logging.getLogger(__name__)
-
-    prettyoutput.CurseString('Stage', "Tiles from Image")
-    if ImageExt is None:
-        ImageExt = 'png'
-
-    if TileSize is None:
-        TileSize = [256, 256]
-
-    if DownsampleList is None:
-        DownsampleList = [1, 2, 4, 8, 16, 32, 64, 128, 256]
-
-    DownsampleList.sort()
-
-    # Determine name of pyramid level
-    Downsample = DownsampleList[0]
-    DownSampleDirectory = os.path.join(OutputPath, '%03d' % Downsample)
-    Logger.info(
-        "Assembling largest image using downsample " + str(Downsample) + " in directory " + str(DownSampleDirectory))
-
-    os.makedirs(DownSampleDirectory, exist_ok=True)
-
-    # path is an image name-
-    [YDim, XDim] = GetImageSize(ImageFullPath)
-
-    if XDim % TileSize[0] > 0:
-        XDim = XDim + (TileSize[0] - (XDim % TileSize[0]))
-
-    if YDim % TileSize[1] > 0:
-        YDim = YDim + (TileSize[1] - (YDim % TileSize[1]))
-
-    tilePrefix = 'tile_'
-
-    XGridDim = int(math.ceil(float(XDim) / float(TileSize[0])))
-    YGridDim = int(math.ceil(float(YDim) / float(TileSize[1])))
-
-    tilePrefixPath = os.path.join(DownSampleDirectory, tilePrefix + '%d' + ImageExt)
-
-    FilePostfix = ".png"
-
-    XMLFilePath = os.path.join(DownSampleDirectory, str(Downsample) + ".xml")
-
-    nornir_shared.files.RemoveOutdatedFile(ImageFullPath, XMLFilePath)
-
-    if not os.path.exists(XMLFilePath):
-        # Convert is going to create a list of names.
-        cmd = 'magick convert ' + ImageFullPath + ' -crop ' + str(TileSize[0]) + 'x' + str(
-            TileSize[1]) + ' -depth 8 -quality 106 -type Grayscale -extent ' + str(XDim) + 'x' + str(
-            YDim) + ' ' + tilePrefixPath
-        prettyoutput.CurseString('Cmd', cmd)
-        subprocess.call(cmd + ' && exit', shell=True)
-
-        iFile = 0
-        for iY in range(0, YGridDim):
-            for iX in range(0, XGridDim):
-                tileFileName = os.path.join(DownSampleDirectory, tilePrefix + str(iFile) + '.png')
-                gridTileFileName = GridTileNameTemplate % {'prefix': '', 'X': iX, 'Y': iY, 'postfix': FilePostfix}
-                gridTileFileName = os.path.join(DownSampleDirectory, gridTileFileName)
-
-                shutil.move(tileFileName, gridTileFileName)
-
-                iFile = iFile + 1
-
-        WriteTilesetXML(XMLFilePath, XGridDim, YGridDim, TileSize[0], TileSize[1], Downsample, "")
-
-    # Go back and downsample results by combining adjacent tiles to maintain constant tile size
-    # start combining tiles into the next level if they exist
-    #    BasePathName = os.path.join(Dir, SectionName)
-    #    for i in range(1, len(DownsampleList)):
-    #
-    #        SourceDownsample = DownsampleList[i - 1]
-    #        TargetDownsample = DownsampleList[i]
-    #
-    #        if(SourceDownsample < SectionDownsample):
-    #            continue
-    #
-    #        InputImageDir = os.path.join(BasePathName, Config.DownsampleFormat % SourceDownsample)
-    #        XmlFilePath = os.path.join(BasePathName, Config.DownsampleFormat % SourceDownsample, SectionName + '.xml')
-    #        OutputImageDir = os.path.join(BasePathName, Config.DownsampleFormat % TargetDownsample)
-    #        OutputXmlFilePath = os.path.join(BasePathName, Config.DownsampleFormat % TargetDownsample, SectionName + '.xml')
-    #
-    #        utils.Files.RemoveOutdatedFile(XmlFilePath, OutputXmlFilePath)
-    #
-    #        if(os.path.exists(OutputXmlFilePath) == False):
-    #            BuildTilePyramids(Dir, InputImageDir, XmlFilePath, OutputImageDir, TargetDownsample)
-
-    return XGridDim, YGridDim
-
-
-def WriteTilesetXML(XMLOutputPath, XDim, YDim, TileXDim, TileYDim, DownsampleTarget, FilePrefix, FilePostfix=".png"):
-    # Write a new XML file
-    prettyoutput.CurseString('Stage', "WriteTilesetXML : " + XMLOutputPath)
-    with  open(XMLOutputPath, 'w') as newXML:
-        newXML.write('<?xml version="1.0" ?> \n')
-        newXML.write('<Level GridDimX=\"' + '%d' % XDim + '\" GridDimY=\"' + '%d' % YDim +
-                     '\" TileXDim=\"' + '%d' % TileXDim + '\" TileYDim=\"' + '%d' % TileYDim +
-                     '\" Downsample=\"' + '%d' % DownsampleTarget + '\" FilePrefix=\"' +
-                     FilePrefix + '\" FilePostfix=\"' + FilePostfix + '\" /> \n')
-    return
 
 
 if __name__ == '__main__':
