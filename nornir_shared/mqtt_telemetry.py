@@ -1,8 +1,10 @@
 """Structured MQTT telemetry helpers for the nornir build dashboard.
 
 Publishes retained run metadata and pipeline events onto the run-scoped topic
-tree defined in :mod:`nornir_shared.mqtt_config`. Keeps
-:mod:`nornir_shared.prettyoutput` focused on console/MQTT log streaming.
+tree defined in :mod:`nornir_shared.mqtt_config`, through the transport in
+:mod:`nornir_shared.mqtt_transport`. Keeps :mod:`nornir_shared.prettyoutput`
+focused on console/MQTT log streaming; prettyoutput imports this module, never
+the reverse.
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ import socket
 import time
 from typing import Any
 
-from nornir_shared import prettyoutput
+from nornir_shared import mqtt_transport
 from nornir_shared.mqtt_config import (
     MAX_RUN_NOTES_BYTES,
     NORNIR_LOG_SESSION_ENV,
@@ -50,7 +52,7 @@ def publish_run_meta(*, status: str | None = None, retain: bool = True,
     ``pipeline`` / ``volumepath`` (Mosquitto replace-on-retain). Explicit
     keyword values always win over the cache.
     """
-    run_id = get_or_create_run_id() if prettyoutput.MQTT_AVAILABLE else os.environ.get("NORNIR_RUN_ID", "")
+    run_id = get_or_create_run_id() if mqtt_transport.MQTT_AVAILABLE else os.environ.get("NORNIR_RUN_ID", "")
     metadata: dict[str, Any] = {"run_id": run_id}
     if status is not None:
         metadata["status"] = status
@@ -69,7 +71,7 @@ def publish_run_meta(*, status: str | None = None, retain: bool = True,
     pipeline = metadata.get("pipeline", "")
     volumepath = metadata.get("volumepath", "")
     message = f"{pipeline} {volumepath}".strip() or status or "meta"
-    prettyoutput._publish_mqtt_message("meta", message, metadata, retain=retain)
+    mqtt_transport._publish_mqtt_message("meta", message, metadata, retain=retain)
 
 
 def publish_run_notes(text: str) -> None:
@@ -79,7 +81,7 @@ def publish_run_notes(text: str) -> None:
     times or status. Text beyond ``MAX_RUN_NOTES_BYTES`` bytes of UTF-8 is cut. An empty text clears the notes.
     """
     data = text.encode('utf-8')[:MAX_RUN_NOTES_BYTES]
-    prettyoutput._publish_mqtt_text("notes", data.decode('utf-8', errors='ignore'), retain=True)
+    mqtt_transport._publish_mqtt_text("notes", data.decode('utf-8', errors='ignore'), retain=True)
 
 
 def publish_run_event(event: str, **fields: Any) -> None:
@@ -102,7 +104,7 @@ def publish_run_event(event: str, **fields: Any) -> None:
         message_bits.append(str(metadata["label"]))
     if metadata.get("current") is not None and metadata.get("total") is not None:
         message_bits.append(f"{metadata['current']}/{metadata['total']}")
-    prettyoutput._publish_mqtt_message("event", " ".join(message_bits), metadata)
+    mqtt_transport._publish_mqtt_message("event", " ".join(message_bits), metadata)
 
 
 def publish_early_run_meta(*, pipeline: str, volumepath: str,

@@ -10,6 +10,8 @@ The nornir-shared project has been modified to use MQTT messaging instead of soc
 
 ### 1. MQTT Client Integration
 - **prettyoutput.py**: Now publishes log messages to MQTT topics based on severity
+- **mqtt_transport.py**: The paho client, the local broker start-up and the run's Last Will; `prettyoutput` (log
+  lines) and `mqtt_telemetry` (run meta and events) both publish through it
 - **consolewindow.py**: Modified to subscribe to MQTT topics instead of using sockets  
 - **console.py**: Updated to work as an MQTT subscriber console
 - **mqtt_config.py**: New module for MQTT configuration and mosquitto broker management

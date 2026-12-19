@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest import mock
 
-import nornir_shared.prettyoutput as prettyoutput
+from nornir_shared import mqtt_transport
 from nornir_shared import mqtt_telemetry
 
 
@@ -11,22 +11,22 @@ class TestMqttTelemetry(unittest.TestCase):
     """Verify run-scoped meta and event payloads."""
 
     def setUp(self) -> None:
-        self._original_initialized = prettyoutput._mqtt_initialized
-        self._original_client = prettyoutput._mqtt_client
-        prettyoutput._mqtt_initialized = True
+        self._original_initialized = mqtt_transport._mqtt_initialized
+        self._original_client = mqtt_transport._mqtt_client
+        mqtt_transport._mqtt_initialized = True
         self.client = mock.Mock()
-        prettyoutput._mqtt_client = self.client
+        mqtt_transport._mqtt_client = self.client
         mqtt_telemetry.clear_retained_identity_cache()
 
     def tearDown(self) -> None:
-        prettyoutput._mqtt_initialized = self._original_initialized
-        prettyoutput._mqtt_client = self._original_client
+        mqtt_transport._mqtt_initialized = self._original_initialized
+        mqtt_transport._mqtt_client = self._original_client
         mqtt_telemetry.clear_retained_identity_cache()
 
     def test_publish_run_event_uses_event_topic(self) -> None:
         with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "unit-run"}, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     mqtt_telemetry.publish_run_event(
                         "stage_start",
                         module="nornir_buildmanager.operations.tile",
@@ -44,8 +44,8 @@ class TestMqttTelemetry(unittest.TestCase):
 
     def test_publish_run_notes_is_retained_plain_text_on_the_notes_topic(self) -> None:
         with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "unit-run"}, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     mqtt_telemetry.publish_run_notes("owner RC1\nsafe to kill: no")
 
         self.assertEqual(self.client.publish.call_args[0][0], "nornir/run/unit-run/notes")
@@ -54,8 +54,8 @@ class TestMqttTelemetry(unittest.TestCase):
 
     def test_publish_run_notes_is_capped(self) -> None:
         with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "unit-run"}, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     mqtt_telemetry.publish_run_notes("é" * 5000)  # two bytes each in UTF-8
 
         body = self.client.publish.call_args[0][1]
@@ -64,8 +64,8 @@ class TestMqttTelemetry(unittest.TestCase):
 
     def test_publish_run_meta_retains_and_includes_status(self) -> None:
         with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "unit-run"}, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     mqtt_telemetry.publish_run_meta(
                         status="completed",
                         pipeline="Assemble",
@@ -88,8 +88,8 @@ class TestMqttTelemetry(unittest.TestCase):
             "NORNIR_COMPUTATIONAL_LIBRARY": "cupy",
         }
         with mock.patch.dict(os.environ, env, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     with mock.patch("nornir_shared.mqtt_telemetry.socket.gethostname",
                                     return_value="testhost"):
                         mqtt_telemetry.publish_early_run_meta(
@@ -105,8 +105,8 @@ class TestMqttTelemetry(unittest.TestCase):
     def test_retained_completion_meta_merges_cached_identity(self) -> None:
         env = {"NORNIR_RUN_ID": "unit-run"}
         with mock.patch.dict(os.environ, env, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     mqtt_telemetry.publish_run_meta(
                         status="running",
                         pipeline="AdjustContrast",

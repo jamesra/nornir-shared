@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 import nornir_shared.prettyoutput as prettyoutput
-from nornir_shared import mqtt_config
+from nornir_shared import mqtt_config, mqtt_transport
 
 
 class TestMqttConfig(unittest.TestCase):
@@ -110,63 +110,63 @@ class TestMqttConfig(unittest.TestCase):
 
 
 class TestPrettyOutputMqttInit(unittest.TestCase):
-    """Tests for one-shot MQTT initialization in prettyoutput."""
+    """Tests for one-shot MQTT initialization in mqtt_transport."""
 
     def setUp(self) -> None:
-        self._original_initialized = prettyoutput._mqtt_initialized
-        self._original_client = prettyoutput._mqtt_client
-        self._original_process = prettyoutput._mosquitto_process
+        self._original_initialized = mqtt_transport._mqtt_initialized
+        self._original_client = mqtt_transport._mqtt_client
+        self._original_process = mqtt_transport._mosquitto_process
 
     def tearDown(self) -> None:
-        prettyoutput._mqtt_initialized = self._original_initialized
-        prettyoutput._mqtt_client = self._original_client
-        prettyoutput._mosquitto_process = self._original_process
+        mqtt_transport._mqtt_initialized = self._original_initialized
+        mqtt_transport._mqtt_client = self._original_client
+        mqtt_transport._mosquitto_process = self._original_process
 
     def test_initialize_mqtt_attempts_startup_only_once(self) -> None:
         """Failed initialization must not retry broker startup on every log publish."""
-        prettyoutput._mqtt_initialized = False
-        prettyoutput._mqtt_client = None
-        prettyoutput._mosquitto_process = None
+        mqtt_transport._mqtt_initialized = False
+        mqtt_transport._mqtt_client = None
+        mqtt_transport._mosquitto_process = None
 
-        with mock.patch("nornir_shared.prettyoutput.start_mosquitto_broker", return_value=None) as start_mock:
-            with mock.patch("nornir_shared.prettyoutput.mqtt.Client") as client_cls:
+        with mock.patch("nornir_shared.mqtt_transport.start_mosquitto_broker", return_value=None) as start_mock:
+            with mock.patch("nornir_shared.mqtt_transport.mqtt.Client") as client_cls:
                 client = client_cls.return_value
                 client.connect_async.side_effect = ConnectionError("broker unavailable")
 
-                prettyoutput._publish_mqtt_message("info", "first")
-                prettyoutput._publish_mqtt_message("info", "second")
+                mqtt_transport._publish_mqtt_message("info", "first")
+                mqtt_transport._publish_mqtt_message("info", "second")
 
         self.assertEqual(start_mock.call_count, 1)
-        self.assertTrue(prettyoutput._mqtt_initialized)
+        self.assertTrue(mqtt_transport._mqtt_initialized)
 
     def test_initialize_mqtt_connects_async_so_a_late_broker_is_reached(self) -> None:
         """A broker that is not up yet is retried by the network thread, not given up on (Docs RC, 2026-12-08)."""
-        prettyoutput._mqtt_initialized = False
-        prettyoutput._mqtt_client = None
-        prettyoutput._mosquitto_process = None
+        mqtt_transport._mqtt_initialized = False
+        mqtt_transport._mqtt_client = None
+        mqtt_transport._mosquitto_process = None
 
-        with mock.patch("nornir_shared.prettyoutput.start_mosquitto_broker", return_value=None):
-            with mock.patch("nornir_shared.prettyoutput.mqtt.Client") as client_cls:
+        with mock.patch("nornir_shared.mqtt_transport.start_mosquitto_broker", return_value=None):
+            with mock.patch("nornir_shared.mqtt_transport.mqtt.Client") as client_cls:
                 client = client_cls.return_value
-                prettyoutput._initialize_mqtt()
+                mqtt_transport._initialize_mqtt()
 
         client.connect_async.assert_called_once()
         client.connect.assert_not_called()
         client.reconnect_delay_set.assert_called_once()
         client.loop_start.assert_called_once()
-        self.assertIs(prettyoutput._mqtt_client, client)
+        self.assertIs(mqtt_transport._mqtt_client, client)
 
     def test_publish_uses_run_scoped_topic(self) -> None:
         """Default publishes go to nornir/run/{run_id}/… not legacy flat topics."""
-        prettyoutput._mqtt_initialized = True
+        mqtt_transport._mqtt_initialized = True
         client = mock.Mock()
-        prettyoutput._mqtt_client = client
+        mqtt_transport._mqtt_client = client
 
         with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "unit-run"}, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_LEGACY_TOPICS", False):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                    with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
-                        prettyoutput._publish_mqtt_message("info", "hello")
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_LEGACY_TOPICS", False):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                    with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
+                        mqtt_transport._publish_mqtt_message("info", "hello")
 
         client.publish.assert_called_once()
         topic, body = client.publish.call_args[0][:2]
@@ -175,13 +175,13 @@ class TestPrettyOutputMqttInit(unittest.TestCase):
 
     def test_publish_early_run_meta_retains_meta_topic(self) -> None:
         """Early meta must land on the retained run meta topic."""
-        prettyoutput._mqtt_initialized = True
+        mqtt_transport._mqtt_initialized = True
         client = mock.Mock()
-        prettyoutput._mqtt_client = client
+        mqtt_transport._mqtt_client = client
 
         with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "unit-run"}, clear=False):
-            with mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True):
-                with mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True):
+            with mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True):
+                with mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True):
                     prettyoutput.publish_early_run_meta(
                         pipeline="Assemble", volumepath="/data/vol")
 

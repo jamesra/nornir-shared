@@ -1,4 +1,4 @@
-"""Tests for the run meta Last Will in nornir_shared.prettyoutput.
+"""Tests for the run meta Last Will in nornir_shared.mqtt_transport.
 
 A build killed without a clean disconnect (container recreate, SIGKILL) used to leave its retained
 ``nornir/run/<run_id>/meta`` at status "running" forever. The publishing client now carries a will that turns the
@@ -10,7 +10,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from nornir_shared import mqtt_telemetry, prettyoutput
+from nornir_shared import mqtt_telemetry, mqtt_transport, prettyoutput
 
 _RUN_ID = "unit-will-run"
 _META_TOPIC = f"nornir/run/{_RUN_ID}/meta"
@@ -26,22 +26,22 @@ class TestRunMetaWill(unittest.TestCase):
     def setUp(self) -> None:
         names = ("_mqtt_initialized", "_mqtt_client", "_mosquitto_process", "_run_meta", "_run_will",
                  "_connection_will")
-        self._saved = {name: getattr(prettyoutput, name) for name in names}
-        prettyoutput._mqtt_initialized = False
-        prettyoutput._mqtt_client = None
-        prettyoutput._mosquitto_process = None
-        prettyoutput._run_meta = None
-        prettyoutput._run_will = None
-        prettyoutput._connection_will = None
+        self._saved = {name: getattr(mqtt_transport, name) for name in names}
+        mqtt_transport._mqtt_initialized = False
+        mqtt_transport._mqtt_client = None
+        mqtt_transport._mosquitto_process = None
+        mqtt_transport._run_meta = None
+        mqtt_transport._run_will = None
+        mqtt_transport._connection_will = None
         mqtt_telemetry.clear_retained_identity_cache()
         self._env = mock.patch.dict(os.environ, {"NORNIR_RUN_ID": _RUN_ID}, clear=False)
         self._env.start()
         self._patches = [
-            mock.patch("nornir_shared.prettyoutput.MQTT_ENABLE", True),
-            mock.patch("nornir_shared.prettyoutput.MQTT_AVAILABLE", True),
-            mock.patch("nornir_shared.prettyoutput.MQTT_LEGACY_TOPICS", False),
-            mock.patch("nornir_shared.prettyoutput.start_mosquitto_broker", return_value=None),
-            mock.patch("nornir_shared.prettyoutput.atexit.register"),
+            mock.patch("nornir_shared.mqtt_transport.MQTT_ENABLE", True),
+            mock.patch("nornir_shared.mqtt_transport.MQTT_AVAILABLE", True),
+            mock.patch("nornir_shared.mqtt_transport.MQTT_LEGACY_TOPICS", False),
+            mock.patch("nornir_shared.mqtt_transport.start_mosquitto_broker", return_value=None),
+            mock.patch("nornir_shared.mqtt_transport.atexit.register"),
         ]
         for patch in self._patches:
             patch.start()
@@ -51,12 +51,12 @@ class TestRunMetaWill(unittest.TestCase):
             patch.stop()
         self._env.stop()
         for name, value in self._saved.items():
-            setattr(prettyoutput, name, value)
+            setattr(mqtt_transport, name, value)
         mqtt_telemetry.clear_retained_identity_cache()
 
     def _new_client(self) -> mock.MagicMock:
         """Patch paho's Client class and return the mock instance _initialize_mqtt will create."""
-        patch = mock.patch("nornir_shared.prettyoutput.mqtt.Client")
+        patch = mock.patch("nornir_shared.mqtt_transport.mqtt.Client")
         client_cls = patch.start()
         self._patches.append(patch)
         return client_cls.return_value
@@ -79,7 +79,7 @@ class TestRunMetaWill(unittest.TestCase):
         self.assertLess(names.index("will_set"), names.index("connect_async"))
         self.assertTrue(client.will_set.call_args.kwargs.get("retain"))
         will = self._will_payload(client)
-        self.assertEqual(will["status"], prettyoutput.RUN_META_LOST_STATUS)
+        self.assertEqual(will["status"], mqtt_transport.RUN_META_LOST_STATUS)
         self.assertEqual(will["status"], "stale")
         self.assertEqual(will["run_id"], _RUN_ID)
         self.assertEqual(will["pipeline"], "AssembleTiles")
@@ -97,8 +97,8 @@ class TestRunMetaWill(unittest.TestCase):
         """Pool workers publish logs but no meta: they must not get a will on the build's meta topic."""
         client = self._new_client()
 
-        prettyoutput._publish_mqtt_message("info", "worker log line")
-        prettyoutput._publish_mqtt_message("warning", "worker warning")
+        mqtt_transport._publish_mqtt_message("info", "worker log line")
+        mqtt_transport._publish_mqtt_message("warning", "worker warning")
 
         client.will_set.assert_not_called()
         client.connect_async.assert_called_once()
@@ -106,7 +106,7 @@ class TestRunMetaWill(unittest.TestCase):
     def test_meta_after_connect_reopens_the_connection_with_the_will(self) -> None:
         """A log published first connects without a will; the first running meta then reconnects with one."""
         client = self._new_client()
-        prettyoutput._publish_mqtt_message("warning", "before meta")
+        mqtt_transport._publish_mqtt_message("warning", "before meta")
         client.will_set.assert_not_called()
         client.is_connected.return_value = True
         client.reset_mock()
@@ -164,7 +164,7 @@ class TestRunMetaWill(unittest.TestCase):
         self.assertTrue(client.publish.call_args_list[0].kwargs.get("retain"))
         self.assertLess(names.index("disconnect"), names.index("will_clear"))
         self.assertLess(names.index("will_clear"), names.index("connect_async"))
-        self.assertIsNone(prettyoutput._run_will)
+        self.assertIsNone(mqtt_transport._run_will)
 
     def test_will_change_while_disconnected_does_not_force_a_reconnect(self) -> None:
         """While the network thread is still trying to connect, only the will is updated."""
@@ -185,7 +185,7 @@ class TestRunMetaWill(unittest.TestCase):
         prettyoutput.publish_early_run_meta(pipeline="Prune", volumepath="/v")
         client.reset_mock()
 
-        prettyoutput._mqtt_client.on_connect(client, None, None, 0, None)
+        mqtt_transport._mqtt_client.on_connect(client, None, None, 0, None)
 
         client.publish.assert_called_once()
         topic, body = client.publish.call_args[0][:2]
@@ -195,10 +195,10 @@ class TestRunMetaWill(unittest.TestCase):
 
     def test_on_connect_without_meta_publishes_nothing(self) -> None:
         client = self._new_client()
-        prettyoutput._publish_mqtt_message("info", "log only")
+        mqtt_transport._publish_mqtt_message("info", "log only")
         client.reset_mock()
 
-        prettyoutput._mqtt_client.on_connect(client, None, None, 0, None)
+        mqtt_transport._mqtt_client.on_connect(client, None, None, 0, None)
 
         client.publish.assert_not_called()
 
