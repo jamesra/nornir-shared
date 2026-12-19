@@ -96,12 +96,38 @@ class ReplaceWhenWrittenTests(unittest.TestCase):
 
     def test_failed_replace_removes_temporary_and_raises(self) -> None:
         self._write_through_helper(self.target, b'old')
-        with mock.patch('nornir_shared.files.os.replace', side_effect=PermissionError("in use")), \
-                self.assertRaises(PermissionError):
+        with mock.patch('nornir_shared.files.os.replace', side_effect=OSError("network share gone")), \
+                self.assertRaises(OSError):
             self._write_through_helper(self.target, b'new')
         self.assertEqual(os.listdir(self.folder), ['target.bin'])
         with open(self.target, 'rb') as handle:
             self.assertEqual(handle.read(), b'old')
+
+    def test_refused_replace_writes_same_bytes_in_place(self) -> None:
+        """Windows refuses os.replace while a reader holds the target open; the new bytes are written in place."""
+        self._write_through_helper(self.target, b'old content')
+        with mock.patch('nornir_shared.files.os.replace', side_effect=PermissionError(5, "Access is denied")):
+            self._write_through_helper(self.target, b'new')
+        self.assertEqual(os.listdir(self.folder), ['target.bin'])
+        with open(self.target, 'rb') as handle:
+            self.assertEqual(handle.read(), b'new')
+
+    @unittest.skipUnless(os.name == 'nt', "only Windows refuses a rename onto an open file")
+    def test_save_succeeds_while_reader_holds_target_open(self) -> None:
+        self._write_through_helper(self.target, b'old content')
+        with open(self.target, 'rb'):
+            self._write_through_helper(self.target, b'new')
+        self.assertEqual(os.listdir(self.folder), ['target.bin'])
+        with open(self.target, 'rb') as handle:
+            self.assertEqual(handle.read(), b'new')
+
+    def test_failed_in_place_write_removes_temporary_and_raises(self) -> None:
+        self._write_through_helper(self.target, b'old')
+        with mock.patch('nornir_shared.files.os.replace', side_effect=PermissionError("in use")), \
+                mock.patch('nornir_shared.files.shutil.copyfileobj', side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            self._write_through_helper(self.target, b'new')
+        self.assertEqual(os.listdir(self.folder), ['target.bin'])
 
     def test_block_that_never_creates_temporary_still_raises_original_error(self) -> None:
         with self.assertRaises(RuntimeError), files.replace_when_written(self.target):

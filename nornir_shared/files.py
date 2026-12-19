@@ -367,13 +367,21 @@ def replace_when_written(path: str | os.PathLike[str]) -> collections.abc.Iterat
     A reader never sees a partly written *path*: ``os.replace`` is atomic on POSIX and NTFS. The temporary name
     carries the process id, thread id and a random UUID (so writers on different hosts sharing a network
     target never collide); concurrent writers never share it; the last writer to finish wins.
+    Windows refuses the rename (``PermissionError``) while another process holds *path* open; the temporary
+    file's bytes are then written in place to *path*, which is not atomic, and the temporary file is removed.
     If the block or the rename raises (``KeyboardInterrupt`` included), the temporary file is removed and the
     exception propagates; *path* keeps its old content. The parent directory must already exist.
     """
     temporary = f"{os.fspath(path)}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
     try:
         yield temporary
-        os.replace(temporary, path)
+        try:
+            os.replace(temporary, path)
+        except PermissionError:
+            with open(temporary, 'rb') as source, open(path, 'wb') as target:
+                shutil.copyfileobj(source, target)
+            with contextlib.suppress(OSError):
+                os.remove(temporary)
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(temporary)
