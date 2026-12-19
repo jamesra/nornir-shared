@@ -6,7 +6,7 @@ import typing
 import xml.dom.minidom
 from decimal import Decimal
 
-from nornir_shared import prettyoutput
+from nornir_shared import files, prettyoutput
 
 
 def _FindValueAtPercentile(Bins, Percentile, BinWidth, BinMinValue):
@@ -650,9 +650,13 @@ class Histogram(object):
         xmlStr = xmlDoc.toprettyxml()
         return xmlStr
 
-    def Save(self, filename):
+    def Save(self, filename: str) -> None:
+        """Write the histogram XML to *filename*, replacing the file whole.
+
+        Readers trust histogram files by modification time, so the XML goes to a temporary file that is renamed
+        onto *filename* only after it is completely written; a failed write leaves the previous file untouched.
+        """
         xmlStr = self.ToXML()
 
-        with open(filename, 'w') as xmlFile:
+        with files.replace_when_written(filename) as temporary, open(temporary, 'w', encoding='utf-8') as xmlFile:
             xmlFile.write(xmlStr)
-            xmlFile.close()
