@@ -38,6 +38,30 @@ class TestPrettyOutputTelemetryWrappers(unittest.TestCase):
             prettyoutput.publish_early_run_meta(pipeline="Prune", volumepath="/v")
         target.assert_called_once_with(pipeline="Prune", volumepath="/v", status="running")
 
+    @given(event=_text, stage=_text)
+    def test_publish_run_event_forwards_every_argument(self, event: str, stage: str) -> None:
+        with mock.patch.object(mqtt_telemetry, "publish_run_event") as target:
+            prettyoutput.publish_run_event(event, stage=stage, section=7)
+        target.assert_called_once_with(event, stage=stage, section=7)
+
+    def test_log_streaming_uses_the_transport_publisher(self) -> None:
+        self.assertIs(prettyoutput._publish_mqtt_message, mqtt_transport._publish_mqtt_message)
+
+
+class TestRunMetaRetain(unittest.TestCase):
+    """mqtt_telemetry.publish_run_meta hands its retain flag to the transport unchanged."""
+
+    def test_retain_false_reaches_the_transport(self) -> None:
+        mqtt_telemetry.clear_retained_identity_cache()
+        try:
+            with mock.patch.dict(os.environ, {"NORNIR_RUN_ID": "env-run"}), \
+                    mock.patch.object(mqtt_transport, "MQTT_AVAILABLE", False), \
+                    mock.patch.object(mqtt_transport, "_publish_mqtt_message") as publish:
+                mqtt_telemetry.publish_run_meta(status="running", retain=False)
+        finally:
+            mqtt_telemetry.clear_retained_identity_cache()
+        self.assertIs(publish.call_args.kwargs["retain"], False)
+
 
 class TestRunMetaRunId(unittest.TestCase):
     """With the transport available, run meta carries a created run id even when NORNIR_RUN_ID is unset."""
