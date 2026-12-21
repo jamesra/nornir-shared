@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Sequence
 
@@ -294,8 +295,37 @@ def StartMultiprocessLoggingListener(level=None):
     return _multiprocess_logging_queue
 
 
+#: Seconds StopMultiprocessLoggingListener waits for the listener to drain and stop before it gives up on the queue.
+LOGGING_LISTENER_STOP_TIMEOUT_S = 30.0
+
+
+def _stop_listener_within(listener, timeout_s: float) -> bool:
+    """Run ``listener.stop()`` on a helper thread; True when it returned within ``timeout_s`` seconds.
+
+    ``QueueListener.stop`` puts a sentinel on the queue and joins the listener thread. The sentinel travels through this
+    process's queue feeder thread, which needs the queue's cross-process write lock; a pool worker killed while it
+    wrote a record leaves that lock held forever, so the sentinel is never sent and the join never returns.
+    """
+    def stop() -> None:
+        try:
+            listener.stop()
+        except Exception:
+            pass
+
+    stopper = threading.Thread(target=stop, name='stop-log-listener', daemon=True)
+    stopper.start()
+    stopper.join(timeout_s)
+    return not stopper.is_alive()
+
+
 def StopMultiprocessLoggingListener():
-    """Stop the active queue listener and close associated resources."""
+    """Stop the active queue listener and close associated resources.
+
+    Waits at most ``LOGGING_LISTENER_STOP_TIMEOUT_S`` for the listener. When it does not stop, the queue is abandoned:
+    its feeder thread is told not to be joined at exit, because the exit-time flush would wait for that blocked feeder
+    forever (nornir 1.7.68: AssembleTiles of RC3-v2 sections 414 and 1516 hung 16 h and 28 h at exit). Records still
+    buffered for the abandoned queue are lost.
+    """
     global _multiprocess_logging_queue
     global _multiprocess_logging_listener
     global _multiprocess_logging_owner_pid
@@ -306,18 +336,26 @@ def StopMultiprocessLoggingListener():
         logging.getLogger().removeHandler(_parent_session_handler)
         _parent_session_handler = None
 
+    stopped = True
     if _multiprocess_logging_listener is not None:
-        try:
-            _multiprocess_logging_listener.stop()
-        except Exception:
-            pass
+        stopped = _stop_listener_within(_multiprocess_logging_listener, LOGGING_LISTENER_STOP_TIMEOUT_S)
         _multiprocess_logging_listener = None
 
     if _multiprocess_logging_queue is not None:
-        try:
-            _multiprocess_logging_queue.close()
-        except Exception:
-            pass
+        if stopped:
+            try:
+                _multiprocess_logging_queue.close()
+            except Exception:
+                pass
+        else:
+            # The log queue itself is what failed, so the warning goes to stderr, not through logging.
+            print(f"nornir_shared: the logging listener did not stop within {LOGGING_LISTENER_STOP_TIMEOUT_S:g} s "
+                  f"(a worker process may have died holding the log queue's write lock); abandoning the log queue.",
+                  file=sys.stderr)
+            try:
+                _multiprocess_logging_queue.cancel_join_thread()
+            except Exception:
+                pass
         _multiprocess_logging_queue = None
 
     _multiprocess_logging_owner_pid = None
