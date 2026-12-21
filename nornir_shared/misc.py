@@ -9,6 +9,7 @@ import atexit
 import logging
 import logging.handlers
 import multiprocessing
+import multiprocessing.util
 import os
 import shlex
 import subprocess
@@ -375,8 +376,35 @@ def _suppress_noisy_libraries() -> None:
     logging.getLogger('matplotlib.font_manager').setLevel(logging.WARNING)
 
 
+#: Seconds a worker process waits at exit for its log records to reach the listener before it abandons them.
+LOGGING_WORKER_FLUSH_TIMEOUT_S = 5.0
+_worker_flush_registered_for: set[int] = set()
+
+
+def _flush_log_queue_or_abandon(log_queue, timeout_s: float) -> None:
+    """At worker exit: close the log queue and wait up to ``timeout_s`` for its feeder thread to flush, then give up.
+
+    ``multiprocessing.Queue`` joins its feeder thread at process exit. When the feeder cannot write (the pipe has no
+    reader, or a sibling killed mid-write holds the queue's write lock), the join never returns and the worker lives
+    on: on srv (nornir 1.7.68) 63% of AssembleTiles runs waited 60 s for such workers, and two parents that hung had
+    left forkservers with about 125 of them each. The records a worker could not send are lost.
+    """
+    try:
+        log_queue.close()
+        joiner = threading.Thread(target=log_queue.join_thread, name='flush-log-queue', daemon=True)
+        joiner.start()
+        joiner.join(timeout_s)
+        if joiner.is_alive():
+            log_queue.cancel_join_thread()
+    except Exception:
+        pass
+
+
 def ConfigureWorkerQueueLogging(log_queue=None, level=None):
-    """Configure this process to emit logs via QueueHandler."""
+    """Configure this process to emit logs via QueueHandler.
+
+    The worker's exit waits at most ``LOGGING_WORKER_FLUSH_TIMEOUT_S`` for its buffered log records to be sent.
+    """
     global logging_setup
     global _multiprocess_logging_queue
 
@@ -393,6 +421,11 @@ def ConfigureWorkerQueueLogging(log_queue=None, level=None):
     root_logger.addHandler(logging.handlers.QueueHandler(queue_to_use))
     root_logger.setLevel(level)
     _suppress_noisy_libraries()
+    if id(queue_to_use) not in _worker_flush_registered_for:
+        _worker_flush_registered_for.add(id(queue_to_use))
+        # exitpriority 0 runs in multiprocessing's first exit phase, before Queue's own feeder-thread join (priority -5).
+        multiprocessing.util.Finalize(None, lambda: _flush_log_queue_or_abandon(
+            queue_to_use, LOGGING_WORKER_FLUSH_TIMEOUT_S), exitpriority=0)
     logging_setup = True
     return True
 
