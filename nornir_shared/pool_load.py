@@ -15,7 +15,8 @@ from nornir_shared.mqtt_telemetry import publish_run_event
 _pool_load_state: dict[str, tuple[float, int]] = {}
 _pool_load_lock = threading.Lock()
 
-# Publish at least this often while load is changing; always on 0 <-> nonzero.
+# Publish at least this often while load is changing; always on 0 <-> nonzero. Pools use it as their default too.
+# PROVISIONAL: no recorded source; settle from the MQTT message rate the dashboard handles without lag.
 _DEFAULT_INTERVAL_S = 0.75
 
 

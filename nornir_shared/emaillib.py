@@ -24,7 +24,7 @@ class EmailArgs(typing.NamedTuple):
     fromFriendlyAddress: str
     message: str
     files: typing.List[str]
-    port: int = 25
+    port: int = 25  # SMTP's assigned port (RFC 5321)
 
 def SendMail(args: EmailArgs):
     """Sends an email"""

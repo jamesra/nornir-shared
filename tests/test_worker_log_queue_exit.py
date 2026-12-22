@@ -3,6 +3,10 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
+_HOLDS_WLOCK = pytest.mark.skipif(sys.platform == "win32", reason="CPython sets multiprocessing.Queue._wlock to None on Windows (pipe writes are atomic there), so the test cannot hold the write lock")
+
 SCRIPT = textwrap.dedent("""
     import logging, multiprocessing, time
 
@@ -42,6 +46,7 @@ def _run(hold: bool, tmp_path) -> str:
     return result.stdout.strip()
 
 
+@_HOLDS_WLOCK
 def test_a_worker_whose_log_queue_is_blocked_still_exits(tmp_path) -> None:
     """The queue's write lock is held, so the feeder thread can never flush: the worker gives up after its timeout."""
     assert _run(hold=True, tmp_path=tmp_path) == "exited norecord"

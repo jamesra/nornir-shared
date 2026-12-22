@@ -19,7 +19,15 @@ MQTT_CONNECT_HOST = os.environ.get("NORNIR_MQTT_HOST", "127.0.0.1")
 # Broker bind address (localhost-only by default).
 MQTT_BIND_HOST = os.environ.get("NORNIR_MQTT_BIND", "127.0.0.1")
 MQTT_PORT = int(os.environ.get("NORNIR_MQTT_PORT", "1883"))
+# Seconds between MQTT keepalive pings; 60 is paho-mqtt's own default for connect(keepalive=).
 MQTT_KEEPALIVE = 60
+
+# Seconds to wait on a local mosquitto process (probe, terminate, stderr read).
+# PROVISIONAL: no recorded source; settle by timing broker start and stop on the build hosts.
+_MOSQUITTO_PROCESS_TIMEOUT_S = 5
+# Seconds a newly started broker gets to bind its listener before the port is checked.
+# PROVISIONAL: no recorded source; settle by timing mosquitto start to listening.
+_MOSQUITTO_BIND_WAIT_S = 2
 
 # Backward-compatible alias used by subscribers and CLI defaults.
 MQTT_HOST = MQTT_CONNECT_HOST
@@ -185,7 +193,7 @@ def _resolve_mosquitto_executable() -> str | None:
 
     for path in possible_paths:
         try:
-            subprocess.run([path, '--help'], capture_output=True, timeout=5, check=False)
+            subprocess.run([path, '--help'], capture_output=True, timeout=_MOSQUITTO_PROCESS_TIMEOUT_S, check=False)
             return path
         except (subprocess.TimeoutExpired, FileNotFoundError):
             continue
@@ -231,7 +239,7 @@ def start_mosquitto_broker() -> Optional[subprocess.Popen]:
         )
 
         # Give the broker a moment to bind the listener.
-        time.sleep(2)
+        time.sleep(_MOSQUITTO_BIND_WAIT_S)
 
         if process.poll() is None and is_port_in_use(MQTT_BIND_HOST, MQTT_PORT):
             logger.info("Successfully started mosquitto broker on %s:%s", MQTT_BIND_HOST, MQTT_PORT)
@@ -247,10 +255,10 @@ def start_mosquitto_broker() -> Optional[subprocess.Popen]:
         try:
             process.terminate()
             try:
-                _, err = process.communicate(timeout=5)
+                _, err = process.communicate(timeout=_MOSQUITTO_PROCESS_TIMEOUT_S)
             except subprocess.TimeoutExpired:
                 process.kill()
-                _, err = process.communicate(timeout=5)
+                _, err = process.communicate(timeout=_MOSQUITTO_PROCESS_TIMEOUT_S)
             if err:
                 stderr = err.decode(errors="replace").strip()
         except Exception:
@@ -282,7 +290,7 @@ def stop_mosquitto_broker(process: subprocess.Popen):
     if process and process.poll() is None:
         try:
             process.terminate()
-            process.wait(timeout=5)
+            process.wait(timeout=_MOSQUITTO_PROCESS_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()

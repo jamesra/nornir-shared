@@ -3,6 +3,10 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
+_HOLDS_WLOCK = pytest.mark.skipif(sys.platform == "win32", reason="CPython sets multiprocessing.Queue._wlock to None on Windows (pipe writes are atomic there), so the test cannot hold the write lock")
+
 SCRIPT = textwrap.dedent("""
     import logging, logging.handlers, multiprocessing
     from nornir_shared import misc
@@ -32,6 +36,7 @@ def test_a_healthy_listener_stops_without_a_warning() -> None:
     assert "abandoning" not in result.stderr
 
 
+@_HOLDS_WLOCK
 def test_a_held_write_lock_does_not_hang_the_stop_or_the_exit() -> None:
     """With the lock held the sentinel can never be sent: the stop gives up after its timeout and the process exits
     (before the fix this hung at exit forever, as nornir 1.7.68 did on RC3-v2 sections 414 and 1516)."""

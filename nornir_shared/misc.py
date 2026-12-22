@@ -297,6 +297,9 @@ def StartMultiprocessLoggingListener(level=None):
 
 
 #: Seconds StopMultiprocessLoggingListener waits for the listener to drain and stop before it gives up on the queue.
+#: Bounded because a worker killed mid-write leaves the queue's write lock held and stop() then never returns
+#: (nornir-shared 3a40c6d: 2 of about 400 RC3-v2 AssembleTiles runs on 1.7.68 hung 16 h and 28 h at exit).
+#: PROVISIONAL: 30 s was not measured; settle from the longest healthy listener drain at exit in run logs.
 LOGGING_LISTENER_STOP_TIMEOUT_S = 30.0
 
 
@@ -377,6 +380,9 @@ def _suppress_noisy_libraries() -> None:
 
 
 #: Seconds a worker process waits at exit for its log records to reach the listener before it abandons them.
+#: Bounded because a feeder that cannot write (a sibling killed mid-write holds the lock) never lets the worker exit
+#: (nornir-shared 6018dc4: py-spy of 1.7.68 showed 63% of RC3-v2 AssembleTiles runs waiting 60 s on such workers).
+#: PROVISIONAL: 5 s was not measured; settle from the longest healthy worker flush at exit.
 LOGGING_WORKER_FLUSH_TIMEOUT_S = 5.0
 _worker_flush_registered_for: set[int] = set()
 

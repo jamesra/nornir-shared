@@ -27,6 +27,8 @@ DIRTY_SUFFIX = '-dirty'
 #: (the list nornir-docker/install-monorepo-editables.sh installs).
 BUILD_PACKAGE_DIRS = ('nornir-shared', 'nornir-pools', 'nornir-imageregistration', 'dm4', 'nornir-buildmanager')
 
+#: Seconds a git query may take before the revision is reported unknown, so a checkout on a share that stopped
+#: answering cannot hang start-up. PROVISIONAL: no recorded source; settle by timing `git status` on the shares.
 _GIT_TIMEOUT_SECONDS = 30.0
 
 

@@ -123,7 +123,14 @@ def _path_components(path: str) -> list[str]:
     return parts
 
 
-def ensure_directory(path: str, *, retries: int = 8, base_delay_s: float = 0.05) -> str:
+#: Attempts and base delay for ensure_directory (linear backoff: about 1.4 s of waiting before the last attempt).
+#: PROVISIONAL: no recorded source; settle from the longest directory-visibility lag seen on the shares.
+ENSURE_DIRECTORY_ATTEMPTS = 8
+ENSURE_DIRECTORY_BASE_DELAY_S = 0.05
+
+
+def ensure_directory(path: str, *, retries: int = ENSURE_DIRECTORY_ATTEMPTS,
+                     base_delay_s: float = ENSURE_DIRECTORY_BASE_DELAY_S) -> str:
     """Create *path* (and parents), blocking until visible; tolerant of CIFS/NFS races.
 
     ``os.makedirs`` can fail with ``FileNotFoundError`` on network shares when a parent
@@ -228,6 +235,11 @@ TRANSIENT_READ_ERRNOS = _TRANSIENT_NETWORK_ERRNOS | frozenset(
 READ_RETRY_ATTEMPTS = 8
 READ_RETRY_BASE_DELAY_S = 0.1  # doubling: about 13 s of waiting before the last attempt
 
+#: Attempts and base delay shared by copy_file and write_file_bytes (linear backoff: about 12 s of waiting before
+#: the last attempt). PROVISIONAL: no recorded source; settle from the longest CIFS/NFS write stall in run logs.
+WRITE_RETRY_ATTEMPTS = 16
+WRITE_RETRY_BASE_DELAY_S = 0.1
+
 _T = typing.TypeVar('_T')
 
 
@@ -264,8 +276,8 @@ def copy_file(
     src: str,
     dst: str,
     *,
-    retries: int = 16,
-    base_delay_s: float = 0.1,
+    retries: int = WRITE_RETRY_ATTEMPTS,
+    base_delay_s: float = WRITE_RETRY_BASE_DELAY_S,
 ) -> None:
     """Copy *src* to *dst* with CIFS/NFS retries (missing directories and transient network errors).
 
@@ -311,8 +323,8 @@ def write_file_bytes(
     dst: str,
     data: bytes,
     *,
-    retries: int = 16,
-    base_delay_s: float = 0.1,
+    retries: int = WRITE_RETRY_ATTEMPTS,
+    base_delay_s: float = WRITE_RETRY_BASE_DELAY_S,
 ) -> None:
     """Write *data* straight to *dst* with the same CIFS/NFS retries and partial-file cleanup as ``copy_file``."""
     dst = os.path.abspath(dst)
@@ -544,8 +556,8 @@ def rmtree(directory: str, ignore_errors: bool = False, executor: concurrent.fut
 
         try:
             # For small directories, use shutil.rmtree directly
-            # Short-circuit as soon as we exceed 1000 entries
-            if path_entry_count(directory, max_count=50) < 50:
+            # Short-circuit as soon as we exceed _RMTREE_SMALL_SUBTREE_ENTRIES entries
+            if path_entry_count(directory, max_count=_RMTREE_SMALL_SUBTREE_ENTRIES) < _RMTREE_SMALL_SUBTREE_ENTRIES:
                 shutil.rmtree(directory, ignore_errors=ignore_errors)
                 return
         except IOError as e:
@@ -681,6 +693,8 @@ def NewestFile(fileA: str, fileB: str, comparison: FileTimeComparison = FileTime
         return fileB
 
 
+#: Operator setting (overridable with NORNIR_MTIME_SKEW_TOLERANCE_SEC). PROVISIONAL: no recorded source for 2 s;
+#: settle from the largest client-vs-server mtime gap measured on the SMB/CIFS shares after a write.
 DEFAULT_MTIME_SKEW_TOLERANCE_SEC = 2.0
 MTIME_SKEW_TOLERANCE_ENV = 'NORNIR_MTIME_SKEW_TOLERANCE_SEC'
 

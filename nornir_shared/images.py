@@ -222,6 +222,10 @@ def IsValidImageOrRaise(filename: str) -> bool:
 #: Longer than other reads: a failed check fails the whole section, and the hang after a write lasted minutes.
 VALIDITY_READ_ATTEMPTS = 12
 
+#: Process cap for validating many images at once. Windows' ProcessPoolExecutor accepts at most 61 workers
+#: (concurrent.futures.process._MAX_WINDOWS_WORKERS, a WaitForMultipleObjects limit); 60 stays under it.
+_MAX_VALIDATION_PROCESSES = 60
+
 
 def _is_valid_image_once(filename: str) -> bool:
     """One attempt of :func:`IsValidImageOrRaise`."""
@@ -316,7 +320,7 @@ def AreValidImages(filenames: list[str], ImageDir: str | None = None, Pool=None)
     testable_image_extensions = list(filter(lambda filename: not _is_numpy_extension(filename), filenamelist))
     image_full_paths = [os.path.join(ImageDir, filename) for filename in testable_image_extensions]
 
-    max_workers = min((os.process_cpu_count() or 1) * 2, 60)
+    max_workers = min((os.process_cpu_count() or 1) * 2, _MAX_VALIDATION_PROCESSES)
 
     with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
         chunksize = len(image_full_paths) // (max_workers * 8)

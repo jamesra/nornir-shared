@@ -13,6 +13,10 @@ ECLIPSE = 'ECLIPSE' in os.environ
 CURSES = False
 LogStartY = 16  # Status panel ends above this row; log pad is drawn from here down.
 
+#: Least seconds between dashboard progress updates of one tracker (it also publishes every 1% and at the end).
+#: PROVISIONAL: no recorded source; settle from the MQTT message rate the dashboard handles without lag.
+PROGRESS_MIN_INTERVAL_S = 0.25
+
 try:
     import curses as _curses_module
 except ImportError:
@@ -290,7 +294,7 @@ class ThrottledProgressReporter:
     _completed: bool
     _section: int | str | None
 
-    def __init__(self, track_id: str, total: int, *, min_interval_s: float = 0.25,
+    def __init__(self, track_id: str, total: int, *, min_interval_s: float = PROGRESS_MIN_INTERVAL_S,
                  section: int | str | None = None) -> None:
         self._track_id = track_id
         self._total = max(0, int(total))
@@ -356,7 +360,7 @@ class TaskProgressReporter(ThrottledProgressReporter):
     _last_path: str | None
 
     def __init__(self, task_key: str, total: int, *, name: str | None = None,
-                 min_interval_s: float = 0.25,
+                 min_interval_s: float = PROGRESS_MIN_INTERVAL_S,
                  section: int | str | None = None) -> None:
         super().__init__(task_key, total, min_interval_s=min_interval_s, section=section)
         self._name = name
